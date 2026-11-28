@@ -1,28 +1,30 @@
 /**
- * Portfolio backend data for Andria Tsitsishvili
+ * Portfolio backend in-memory data store for Andria Tsitsishvili
  */
 
-const userInfo = {
-  id: 1,
-  name: "ანდრია ციციშვილი",
-  nameEn: "Andria Tsitsishvili",
-  handle: "andtsi4",
-  age: 20,
-  position: "Systems, Algorithm & Full-Stack Developer",
-  status: "ღიაა ახალი გამოწვევებისა და პროექტებისთვის",
-  location: "Tbilisi, Georgia",
-  email: "andria.tsitsishvilite06@geolab.edu.ge",
-  github: "https://github.com/AndtsI4",
-  academy: "GeoLab Full-Stack Course",
-  systemSpecs: {
-    os: "Void Linux x86_64",
-    wm: "Sway (Wayland)",
-    shell: "bash / zsh",
-    editor: "Neovim / VS Code",
-    compilers: "GCC 14.2 / Clang 18"
-  },
-  bio: "ვწერ ეფექტურ C++ ალგორითმებს, ვქმნი თანამედროვე React, Express.js და Python ვებ-სისტემებს და ვაპროგრამებ Arduino მიკროკონტროლერებს."
-};
+const users = [
+  {
+    id: 1,
+    name: "ანდრია ციციშვილი",
+    nameEn: "Andria Tsitsishvili",
+    handle: "andtsi4",
+    age: 20,
+    position: "Systems, Algorithm & Full-Stack Developer",
+    status: "ღიაა ახალი გამოწვევებისა და პროექტებისთვის",
+    location: "Tbilisi, Georgia",
+    email: "andria.tsitsishvilite06@geolab.edu.ge",
+    github: "https://github.com/AndtsI4",
+    academy: "GeoLab Full-Stack Course",
+    systemSpecs: {
+      os: "Void Linux x86_64",
+      wm: "Sway (Wayland)",
+      shell: "bash / zsh",
+      editor: "Neovim / VS Code",
+      compilers: "GCC 14.2 / Clang 18"
+    },
+    bio: "ვწერ ეფექტურ C++ ალგორითმებს, ვქმნი თანამედროვე React, Express.js და Python ვებ-სისტემებს და ვაპროგრამებ Arduino მიკროკონტროლერებს."
+  }
+];
 
 const projects = [
   {
@@ -74,25 +76,29 @@ const projects = [
 
 const skills = [
   {
-    id: "cpp",
+    id: 1,
+    slug: "cpp",
     title: "C++ Competitive Coding",
     level: "Advanced",
     tags: ["C++20", "STL", "Algorithms", "Data Structures", "Segment Trees"]
   },
   {
-    id: "web",
+    id: 2,
+    slug: "web",
     title: "Full-Stack Web Engineering",
     level: "Intermediate / Advanced",
     tags: ["React 18", "Node.js", "Express.js", "Python Flask", "SQLAlchemy", "Tailwind CSS"]
   },
   {
-    id: "hardware",
+    id: 3,
+    slug: "hardware",
     title: "Hardware & IoT Systems",
     level: "Intermediate",
     tags: ["Arduino", "Embedded C++", "I2C / SPI", "Sensors", "Cybersecurity Basics"]
   },
   {
-    id: "os",
+    id: 4,
+    slug: "os",
     title: "Unix & Systems Architecture",
     level: "Advanced",
     tags: ["Void Linux", "Sway / Wayland", "Bash Scripting", "Runit", "Git"]
@@ -100,7 +106,7 @@ const skills = [
 ];
 
 module.exports = {
-  userInfo,
+  users,
   projects,
   skills
 };
