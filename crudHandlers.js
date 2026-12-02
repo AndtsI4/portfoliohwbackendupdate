@@ -1,162 +1,196 @@
 const express = require('express');
+const mongoose = require('mongoose');
 
 /**
- * Finds an item index by numeric/string id or slug.
- * @param {Array<Object>} items
- * @param {string} idParam
- * @returns {number}
+ * Escapes special RegExp characters for safe case-insensitive exact query matching.
+ * @param {string} value
+ * @returns {string}
  */
-function findItemIndex(items, idParam) {
-  return items.findIndex(
-    (item) => String(item.id) === String(idParam) || (item.slug && item.slug === idParam)
-  );
+function escapeRegex(value) {
+  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /**
- * Generates the next sequential numeric id for a collection.
- * @param {Array<Object>} items
- * @returns {number}
+ * Maps Mongoose ValidationError / CastError / unexpected errors into consistent HTTP responses.
+ * @param {import('express').Response} res
+ * @param {Error} error
+ * @param {string} fallbackMessage
  */
-function getNextId(items) {
-  const numericIds = items.map((item) => Number(item.id)).filter(Number.isFinite);
-  return numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
+function handleMongooseError(res, error, fallbackMessage) {
+  if (error.name === 'ValidationError') {
+    const errors = Object.values(error.errors).map((err) => err.message);
+    return res.status(400).json({
+      message: 'ვალიდაციის შეცდომა',
+      errors,
+      statusCode: 400
+    });
+  }
+
+  if (error.name === 'CastError') {
+    return res.status(400).json({
+      message: 'არასწორი ID ფორმატი',
+      statusCode: 400
+    });
+  }
+
+  if (error.code === 11000) {
+    return res.status(409).json({
+      message: 'მონაცემი უკვე არსებობს',
+      statusCode: 409
+    });
+  }
+
+  return res.status(500).json({
+    message: fallbackMessage,
+    error: error.message,
+    statusCode: 500
+  });
 }
 
 /**
- * Validates that every required field is present and non-empty on body.
- * @param {Object} body
- * @param {Array<string>} requiredFields
- * @returns {Array<string>}
- */
-function findMissingFields(body, requiredFields) {
-  return requiredFields.filter(
-    (field) => body[field] === undefined || body[field] === null || body[field] === ''
-  );
-}
-
-/**
- * Creates reusable RESTful CRUD handlers (GET, POST, PUT, PATCH, DELETE) for a resource array.
+ * Creates reusable Mongoose-backed RESTful CRUD handlers (GET, POST, PUT, PATCH, DELETE).
  * @param {Object} config
- * @param {string} config.resourceName Human-readable singular resource name (e.g. "User")
- * @param {string} config.itemKey JSON key for deleted item response (e.g. "user")
- * @param {Array<Object>} config.items In-memory array backing the resource
- * @param {Array<string>} config.requiredFields Fields required for POST and PUT
+ * @param {import('mongoose').Model} config.Model Mongoose model for the resource
+ * @param {string} config.resourceLabel Georgian label used in response messages
+ * @param {string} config.itemKey JSON key for the returned document
  * @param {Array<string>} config.allowedFields Mutable fields permitted on POST, PUT, and PATCH
- * @param {string} [config.filterField] Optional query parameter name for exact case-insensitive filtering
- * @param {Function} [config.sanitizeFields] Optional transform applied to extracted fields
+ * @param {string} [config.filterField] Optional query parameter name for case-insensitive filtering
+ * @param {Function} [config.isConnected] Connection check predicate (defaults to mongoose.connection.readyState === 1)
  * @returns {Object} Express route handlers
  */
 function createCrudHandlers({
-  resourceName,
+  Model,
+  resourceLabel,
   itemKey,
-  items,
-  requiredFields,
   allowedFields,
   filterField,
-  sanitizeFields = (fields) => fields
+  isConnected = () => mongoose.connection.readyState === 1
 }) {
+  const ensureConnected = (res) => {
+    if (!isConnected()) {
+      res.status(503).json({
+        message: 'MongoDB ბაზასთან კავშირი არ არის დამყარებული (შეამოწმეთ MONGO_URI .env ფაილში)',
+        statusCode: 503
+      });
+      return false;
+    }
+    return true;
+  };
+
   const notFound = (res) =>
     res.status(404).json({
-      message: `${resourceName} not found`,
+      message: `${resourceLabel} ვერ მოიძებნა`,
       statusCode: 404
     });
 
-  const missingFieldsResponse = (res, missing) =>
-    res.status(400).json({
-      message: `Missing required fields: ${missing.join(', ')}`,
-      statusCode: 400
-    });
-
-  const extractFields = (body, includeMissingAsUndefined) => {
-    const extracted = {};
+  const pickAllowedFields = (body) => {
+    const payload = {};
     for (const field of allowedFields) {
       if (body[field] !== undefined) {
-        extracted[field] = body[field];
-      } else if (includeMissingAsUndefined) {
-        extracted[field] = undefined;
+        payload[field] = body[field];
       }
     }
-    return sanitizeFields(extracted);
+    return payload;
   };
 
   return {
-    getAll(req, res) {
-      if (filterField && req.query[filterField]) {
-        const expected = String(req.query[filterField]).toLowerCase();
-        const filtered = items.filter(
-          (item) => item[filterField] && String(item[filterField]).toLowerCase() === expected
-        );
-        return res.status(200).json(filtered);
-      }
-      return res.status(200).json(items);
-    },
-
-    getById(req, res) {
-      const idx = findItemIndex(items, req.params.id);
-      if (idx === -1) return notFound(res);
-      return res.status(200).json(items[idx]);
-    },
-
-    create(req, res) {
-      const body = req.body || {};
-      const missing = findMissingFields(body, requiredFields);
-      if (missing.length > 0) return missingFieldsResponse(res, missing);
-
-      const newItem = {
-        id: getNextId(items),
-        ...extractFields(body, false)
-      };
-      items.push(newItem);
-      return res.status(201).json(newItem);
-    },
-
-    replace(req, res) {
-      const idx = findItemIndex(items, req.params.id);
-      if (idx === -1) return notFound(res);
-
-      const body = req.body || {};
-      const missing = findMissingFields(body, requiredFields);
-      if (missing.length > 0) return missingFieldsResponse(res, missing);
-
-      const updated = {
-        id: items[idx].id,
-        ...extractFields(body, true)
-      };
-      // Remove keys explicitly left undefined so full replacement doesn't keep stale omitted optional properties
-      for (const key of Object.keys(updated)) {
-        if (updated[key] === undefined) {
-          delete updated[key];
+    async getAll(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const query = {};
+        if (filterField && req.query[filterField]) {
+          query[filterField] = new RegExp(`^${escapeRegex(req.query[filterField])}$`, 'i');
         }
+        const docs = await Model.find(query);
+        return res.status(200).json(docs);
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემების წამოღების შეცდომა');
       }
-      items[idx] = updated;
-      return res.status(200).json(items[idx]);
     },
 
-    patch(req, res) {
-      const idx = findItemIndex(items, req.params.id);
-      if (idx === -1) return notFound(res);
-
-      const body = req.body || {};
-      const patchData = extractFields(body, false);
-      Object.assign(items[idx], patchData);
-      return res.status(200).json(items[idx]);
+    async getById(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const doc = await Model.findById(req.params.id);
+        if (!doc) return notFound(res);
+        return res.status(200).json(doc);
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემის წამოღების შეცდომა');
+      }
     },
 
-    remove(req, res) {
-      const idx = findItemIndex(items, req.params.id);
-      if (idx === -1) return notFound(res);
+    async create(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const payload = pickAllowedFields(req.body || {});
+        const created = await Model.create(payload);
+        return res.status(201).json({
+          message: `${resourceLabel} წარმატებით შეინახა ბაზაში`,
+          [itemKey]: created
+        });
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემის შენახვის შეცდომა');
+      }
+    },
 
-      const [deleted] = items.splice(idx, 1);
-      return res.status(200).json({
-        message: `${resourceName} deleted successfully`,
-        [itemKey]: deleted
-      });
+    async replace(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const doc = await Model.findById(req.params.id);
+        if (!doc) return notFound(res);
+
+        const payload = pickAllowedFields(req.body || {});
+        doc.overwrite(payload);
+        const updated = await doc.save();
+
+        return res.status(200).json({
+          message: `${resourceLabel} წარმატებით განახლდა`,
+          [itemKey]: updated
+        });
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემის განახლების შეცდომა');
+      }
+    },
+
+    async patch(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const payload = pickAllowedFields(req.body || {});
+        const updated = await Model.findByIdAndUpdate(
+          req.params.id,
+          payload,
+          { new: true, runValidators: true }
+        );
+        if (!updated) return notFound(res);
+
+        return res.status(200).json({
+          message: `${resourceLabel} წარმატებით დარედაქტირდა`,
+          [itemKey]: updated
+        });
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემის რედაქტირების შეცდომა');
+      }
+    },
+
+    async remove(req, res) {
+      if (!ensureConnected(res)) return;
+      try {
+        const deleted = await Model.findByIdAndDelete(req.params.id);
+        if (!deleted) return notFound(res);
+
+        return res.status(200).json({
+          message: `${resourceLabel} წარმატებით წაიშალა`,
+          [itemKey]: deleted
+        });
+      } catch (error) {
+        return handleMongooseError(res, error, 'მონაცემის წაშლის შეცდომა');
+      }
     }
   };
 }
 
 /**
- * Builds an Express Router wired to GET, POST, PUT, PATCH, and DELETE CRUD routes.
+ * Builds an Express Router wired to GET, POST, PUT, PATCH, and DELETE routes.
  * @param {Object} handlers Handlers produced by createCrudHandlers
  * @returns {import('express').Router}
  */
@@ -175,5 +209,6 @@ function buildCrudRouter(handlers) {
 
 module.exports = {
   createCrudHandlers,
-  buildCrudRouter
+  buildCrudRouter,
+  handleMongooseError
 };

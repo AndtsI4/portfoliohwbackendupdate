@@ -1,50 +1,81 @@
-# ანდრია ციციშვილი — Portfolio Backend (Express.js CRUD API)
+# ანდრია ციციშვილი — Portfolio Backend (Express.js + MongoDB + Mongoose)
 
-Express.js (v5)-ზე აწყობილი RESTful ბექენდ API სრული **CRUD** ოპერაციებით (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) მომხმარებლების, პროექტებისა და ტექნიკური უნარების რესურსებისთვის.
+Express.js (v5)-სა და **MongoDB / Mongoose**-ზე აწყობილი RESTful ბექენდ API სრული **CRUD** ოპერაციებით (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) 3 კოლექციაზე: **Users**, **Projects** და **Skills**.
 
-## 🚀 გაშვება
+---
 
-```bash
-# დამოკიდებულებების ინსტალაცია
-npm install
+## ⚙️ კონფიგურაცია და გაშვება
 
-# სერვერის გაშვება (პორტი 3001)
-npm start
-```
+1. დააინსტალირეთ დამოკიდებულებები:
+   ```bash
+   npm install
+   ```
 
-## 📡 API ენდფოინთები (სრული CRUD)
+2. შექმენით `.env` ფაილი (`.env.example`-ის მიხედვით) და ჩასვით თქვენი MongoDB Atlas connection string:
+   ```env
+   PORT=3001
+   MONGO_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/?retryWrites=true&w=majority
+   DB_NAME=Portfolio
+   ```
 
-### 1. მომხმარებლები (`/users` და სინგულარული ალიასი `/user`)
+3. (არასავალდებულო) საწყისი მონაცემებით ბაზის შევსება:
+   ```bash
+   npm run seed
+   ```
+
+4. სერვერის გაშვება:
+   ```bash
+   npm start
+   ```
+
+---
+
+## 🗄 Mongoose მოდელები (`models/`)
+
+- **[models/User.js](models/User.js)** (`Users` ქოლექშენი) — `name`, `nameEn`, `handle`, `age`, `position`, `status`, `location`, `email`, `github`, `academy`, `systemSpecs`, `bio`
+- **[models/Project.js](models/Project.js)** (`Projects` ქოლექშენი) — `slug`, `category`, `title`, `description`, `technologies`, `githubUrl`, `highlights`
+- **[models/Skill.js](models/Skill.js)** (`Skills` ქოლექშენი) — `slug`, `title`, `level`, `tags`
+
+---
+
+## 📡 API ენდფოინთები (MongoDB CRUD)
+
+ყველა რესურსი ხელმისაწვდომია როგორც `/api/*` პრეფიქსით, ასევე პირდაპირ (`/users`, `/projects`, `/skills`).
+
+### 1. მომხმარებლები (`/api/users`)
 | მეთოდი | მისამართი | აღწერა | სტატუსი |
 | --- | --- | --- | --- |
-| `GET` | `/users` (`?position=...`) | მომხმარებლების სიის წაკითხვა (ასევე `GET /user` აბრუნებს მთავარ მომხმარებელს) | `200 OK` |
-| `GET` | `/users/:id` | კონკრეტული მომხმარებლის წაკითხვა ID-ით | `200` / `404` |
-| `POST` | `/users` (ან `/user`) | ახალი მომხმარებლის დამატება (`name`, `position` სავალდებულოა) | `201` / `400` |
-| `PUT` | `/users/:id` (ან `/user/:id`) | მომხმარებლის სრული განახლება | `200` / `400` / `404` |
-| `PATCH` | `/users/:id` (ან `/user/:id`) | მომხმარებლის ნაწილობრივი რედაქტირება | `200` / `404` |
-| `DELETE` | `/users/:id` (ან `/user/:id`) | მომხმარებლის წაშლა | `200` / `404` |
+| `GET` | `/api/users` (`?position=...`) | ყველა მომხმარებლის წამოღება MongoDB-დან | `200 OK` |
+| `GET` | `/api/users/:id` | ერთი მომხმარებლის წამოღება `_id`-ით | `200` / `400` / `404` |
+| `POST` | `/api/users` | ახალი მომხმარებლის შექმნა (`name`, `position` სავალდებულოა) | `201` / `400` |
+| `PUT` | `/api/users/:id` | მომხმარებლის სრული განახლება Mongoose ვალიდაციით | `200` / `400` / `404` |
+| `PATCH` | `/api/users/:id` | მომხმარებლის ნაწილობრივი რედაქტირება | `200` / `400` / `404` |
+| `DELETE` | `/api/users/:id` | მომხმარებლის წაშლა ბაზიდან | `200` / `400` / `404` |
 
-### 2. პროექტები (`/projects`)
+### 2. პროექტები (`/api/projects`)
 | მეთოდი | მისამართი | აღწერა | სტატუსი |
 | --- | --- | --- | --- |
-| `GET` | `/projects` (`?category=web\|algo\|hardware`) | პროექტების მასივის წაკითხვა | `200 OK` |
-| `GET` | `/projects/:id` | კონკრეტული პროექტის წაკითხვა ID-ით ან `slug`-ით | `200` / `404` |
-| `POST` | `/projects` | ახალი პროექტის დამატება (`title`, `category`, `description` სავალდებულოა) | `201` / `400` |
-| `PUT` | `/projects/:id` | პროექტის სრული განახლება | `200` / `400` / `404` |
-| `PATCH` | `/projects/:id` | პროექტის ნაწილობრივი რედაქტირება | `200` / `404` |
-| `DELETE` | `/projects/:id` | პროექტის წაშლა | `200` / `404` |
+| `GET` | `/api/projects` (`?category=web\|algo\|hardware`) | პროექტების წამოღება MongoDB-დან | `200 OK` |
+| `GET` | `/api/projects/:id` | ერთი პროექტის წამოღება `_id`-ით | `200` / `400` / `404` |
+| `POST` | `/api/projects` | ახალი პროექტის შექმნა (`title`, `category`, `description` სავალდებულოა) | `201` / `400` |
+| `PUT` | `/api/projects/:id` | პროექტის სრული განახლება | `200` / `400` / `404` |
+| `PATCH` | `/api/projects/:id` | პროექტის ნაწილობრივი რედაქტირება | `200` / `400` / `404` |
+| `DELETE` | `/api/projects/:id` | პროექტის წაშლა ბაზიდან | `200` / `400` / `404` |
 
-### 3. ტექნიკური უნარები (`/skills`)
+### 3. ტექნიკური უნარები (`/api/skills`)
 | მეთოდი | მისამართი | აღწერა | სტატუსი |
 | --- | --- | --- | --- |
-| `GET` | `/skills` (`?level=...`) | უნარების მასივის წაკითხვა | `200 OK` |
-| `GET` | `/skills/:id` | კონკრეტული უნარის წაკითხვა ID-ით ან `slug`-ით | `200` / `404` |
-| `POST` | `/skills` | ახალი უნარის დამატება (`title`, `level` სავალდებულოა) | `201` / `400` |
-| `PUT` | `/skills/:id` | უნარის სრული განახლება | `200` / `400` / `404` |
-| `PATCH` | `/skills/:id` | უნარის ნაწილობრივი რედაქტირება | `200` / `404` |
-| `DELETE` | `/skills/:id` | უნარის წაშლა | `200` / `404` |
+| `GET` | `/api/skills` (`?level=...`) | უნარების წამოღება MongoDB-დან | `200 OK` |
+| `GET` | `/api/skills/:id` | ერთი უნარის წამოღება `_id`-ით | `200` / `400` / `404` |
+| `POST` | `/api/skills` | ახალი უნარის შექმნა (`title`, `level` სავალდებულოა) | `201` / `400` |
+| `PUT` | `/api/skills/:id` | უნარის სრული განახლება | `200` / `400` / `404` |
+| `PATCH` | `/api/skills/:id` | უნარის ნაწილობრივი რედაქტირება | `200` / `400` / `404` |
+| `DELETE` | `/api/skills/:id` | უნარის წაშლა ბაზიდან | `200` / `400` / `404` |
 
-## 🛠 გამოყენებული ტექნოლოგიები
+---
+
+## 🛠 ტექნოლოგიები
 - **Node.js** & **Express.js 5**
-- მოდულარული CRUD ჰენდლერები ([crudHandlers.js](crudHandlers.js))
-- Request Logging Middleware და JSON ვალიდაცია (`200`, `201`, `400`, `404`, `500`)
+- **MongoDB Atlas** & **Mongoose 9**
+- **dotenv** გარემოს ცვლადებისთვის (`.env`)
+- Request Logging Middleware, `ValidationError`, `CastError` და HTTP სტატუს კოდების დამუშავება

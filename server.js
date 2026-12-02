@@ -1,9 +1,28 @@
+require('dotenv').config();
 const express = require('express');
-const { users, projects, skills } = require('./data');
+const mongoose = require('mongoose');
+const User = require('./models/User');
+const Project = require('./models/Project');
+const Skill = require('./models/Skill');
 const { createCrudHandlers, buildCrudRouter } = require('./crudHandlers');
 
 const app = express();
 const port = process.env.PORT || 3001;
+const mongoURI = process.env.MONGO_URI;
+const dbName = process.env.DB_NAME || 'Portfolio';
+
+if (mongoURI) {
+  mongoose
+    .connect(mongoURI, { dbName })
+    .then(() => {
+      console.log(`MongoDB ${dbName} ბაზასთან დაკავშირება წარმატებით განხორციელდა`);
+    })
+    .catch((err) => {
+      console.error('MongoDB-სთან დაკავშირების შეცდომა:', err.message);
+    });
+} else {
+  console.warn('შენიშვნა: MONGO_URI არ არის მითითებული .env ფაილში');
+}
 
 // Parse JSON request bodies
 app.use(express.json());
@@ -15,12 +34,11 @@ app.use((req, res, next) => {
   next();
 });
 
-// 1. User CRUD handlers (supports both /users and singular /user alias)
+// 1. Users resource CRUD handlers
 const userHandlers = createCrudHandlers({
-  resourceName: 'User',
+  Model: User,
+  resourceLabel: 'მომხმარებელი',
   itemKey: 'user',
-  items: users,
-  requiredFields: ['name', 'position'],
   allowedFields: [
     'name',
     'nameEn',
@@ -35,21 +53,14 @@ const userHandlers = createCrudHandlers({
     'systemSpecs',
     'bio'
   ],
-  filterField: 'position',
-  sanitizeFields: (fields) => {
-    if (fields.age !== undefined) {
-      fields.age = Number(fields.age);
-    }
-    return fields;
-  }
+  filterField: 'position'
 });
 
-// 2. Projects CRUD handlers
+// 2. Projects resource CRUD handlers
 const projectHandlers = createCrudHandlers({
-  resourceName: 'Project',
+  Model: Project,
+  resourceLabel: 'პროექტი',
   itemKey: 'project',
-  items: projects,
-  requiredFields: ['title', 'category', 'description'],
   allowedFields: [
     'slug',
     'category',
@@ -62,69 +73,63 @@ const projectHandlers = createCrudHandlers({
   filterField: 'category'
 });
 
-// 3. Skills CRUD handlers
+// 3. Skills resource CRUD handlers
 const skillHandlers = createCrudHandlers({
-  resourceName: 'Skill',
+  Model: Skill,
+  resourceLabel: 'უნარი',
   itemKey: 'skill',
-  items: skills,
-  requiredFields: ['title', 'level'],
   allowedFields: ['slug', 'title', 'level', 'tags'],
   filterField: 'level'
 });
 
-// Root route: API overview
+// Root route: API overview & database connection status
 app.get('/', (req, res) => {
   res.status(200).json({
-    message: 'Portfolio Backend CRUD API is running',
-    author: users[0] ? users[0].name : 'Andria Tsitsishvili',
+    message: 'Portfolio Backend MongoDB CRUD API is running',
+    databaseConnected: mongoose.connection.readyState === 1,
+    databaseName: dbName,
     endpoints: {
-      users: ['GET /users', 'GET /users/:id', 'POST /users', 'PUT /users/:id', 'PATCH /users/:id', 'DELETE /users/:id'],
-      userAlias: ['GET /user', 'POST /user', 'PUT /user/:id', 'PATCH /user/:id', 'DELETE /user/:id'],
-      projects: ['GET /projects', 'GET /projects/:id', 'POST /projects', 'PUT /projects/:id', 'PATCH /projects/:id', 'DELETE /projects/:id'],
-      skills: ['GET /skills', 'GET /skills/:id', 'POST /skills', 'PUT /skills/:id', 'PATCH /skills/:id', 'DELETE /skills/:id']
+      users: ['GET /api/users', 'GET /api/users/:id', 'POST /api/users', 'PUT /api/users/:id', 'PATCH /api/users/:id', 'DELETE /api/users/:id'],
+      projects: ['GET /api/projects', 'GET /api/projects/:id', 'POST /api/projects', 'PUT /api/projects/:id', 'PATCH /api/projects/:id', 'DELETE /api/projects/:id'],
+      skills: ['GET /api/skills', 'GET /api/skills/:id', 'POST /api/skills', 'PUT /api/skills/:id', 'PATCH /api/skills/:id', 'DELETE /api/skills/:id']
     }
   });
 });
 
-// Mount CRUD routers
-app.use('/users', buildCrudRouter(userHandlers));
-app.use('/projects', buildCrudRouter(projectHandlers));
-app.use('/skills', buildCrudRouter(skillHandlers));
+// Mount CRUD routers on both /api/* (lecture convention) and root paths
+const usersRouter = buildCrudRouter(userHandlers);
+const projectsRouter = buildCrudRouter(projectHandlers);
+const skillsRouter = buildCrudRouter(skillHandlers);
 
-// Singular /user alias (defaults to primary user id=1 when /:id is omitted on GET/PUT/PATCH/DELETE)
-const withPrimaryUserId = (req, res, next) => {
-  if (!req.params.id) {
-    req.params.id = users[0] ? String(users[0].id) : '1';
-  }
-  next();
-};
-app.get('/user', withPrimaryUserId, userHandlers.getById);
-app.post('/user', userHandlers.create);
-app.put('/user', withPrimaryUserId, userHandlers.replace);
-app.patch('/user', withPrimaryUserId, userHandlers.patch);
-app.delete('/user', withPrimaryUserId, userHandlers.remove);
-app.use('/user', buildCrudRouter(userHandlers));
+app.use('/api/users', usersRouter);
+app.use('/users', usersRouter);
+
+app.use('/api/projects', projectsRouter);
+app.use('/projects', projectsRouter);
+
+app.use('/api/skills', skillsRouter);
+app.use('/skills', skillsRouter);
 
 // 404 handler for unknown routes
 app.use((req, res) => {
   res.status(404).json({
-    error: 'Route not found',
+    message: 'მარშრუტი ვერ მოიძებნა',
     path: req.originalUrl,
     statusCode: 404
   });
 });
 
-// 500 server error handler
+// Global error handler (including malformed JSON body)
 app.use((err, req, res, next) => {
   if (err && err.type === 'entity.parse.failed') {
     return res.status(400).json({
-      error: 'Invalid JSON payload',
+      message: 'არასწორი JSON ფორმატი',
       statusCode: 400
     });
   }
   console.error(err.stack);
   res.status(500).json({
-    error: 'Internal Server Error',
+    message: 'სერვერის შიდა შეცდომა',
     statusCode: 500
   });
 });
