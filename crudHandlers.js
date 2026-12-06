@@ -2,7 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 
 /**
- * Escapes special RegExp characters for safe case-insensitive exact query matching.
+ * Escapes special RegExp characters for safe case-insensitive query matching.
  * @param {string} value
  * @returns {string}
  */
@@ -11,7 +11,7 @@ function escapeRegex(value) {
 }
 
 /**
- * Maps Mongoose ValidationError / CastError / unexpected errors into consistent HTTP responses.
+ * Maps Mongoose ValidationError / CastError / duplicate key errors into consistent HTTP responses.
  * @param {import('express').Response} res
  * @param {Error} error
  * @param {string} fallbackMessage
@@ -48,14 +48,38 @@ function handleMongooseError(res, error, fallbackMessage) {
 }
 
 /**
+ * Builds a MongoDB query filter combining optional exact filterField and keyword search.
+ * @param {Object} queryParams Express req.query object
+ * @param {string} [filterField] Exact match field name
+ * @param {Array<string>} [searchFields] Fields searched with ?search=
+ * @returns {Object}
+ */
+function buildFindFilter(queryParams, filterField, searchFields = []) {
+  const filter = {};
+
+  if (filterField && queryParams[filterField]) {
+    filter[filterField] = new RegExp(`^${escapeRegex(queryParams[filterField])}$`, 'i');
+  }
+
+  if (queryParams.search && searchFields.length > 0) {
+    const regex = new RegExp(escapeRegex(String(queryParams.search).trim()), 'i');
+    filter.$or = searchFields.map((field) => ({ [field]: regex }));
+  }
+
+  return filter;
+}
+
+/**
  * Creates reusable Mongoose-backed RESTful CRUD handlers (GET, POST, PUT, PATCH, DELETE).
  * @param {Object} config
  * @param {import('mongoose').Model} config.Model Mongoose model for the resource
  * @param {string} config.resourceLabel Georgian label used in response messages
  * @param {string} config.itemKey JSON key for the returned document
  * @param {Array<string>} config.allowedFields Mutable fields permitted on POST, PUT, and PATCH
- * @param {string} [config.filterField] Optional query parameter name for case-insensitive filtering
- * @param {Function} [config.isConnected] Connection check predicate (defaults to mongoose.connection.readyState === 1)
+ * @param {string} [config.filterField] Optional query parameter name for case-insensitive exact filtering
+ * @param {Array<string>} [config.searchFields] Optional fields searched via ?search=
+ * @param {Function} [config.normalizePayload] Optional normalizer applied to picked payload fields
+ * @param {Function} [config.isConnected] Connection check predicate
  * @returns {Object} Express route handlers
  */
 function createCrudHandlers({
@@ -64,6 +88,8 @@ function createCrudHandlers({
   itemKey,
   allowedFields,
   filterField,
+  searchFields = [],
+  normalizePayload = (payload) => payload,
   isConnected = () => mongoose.connection.readyState === 1
 }) {
   const ensureConnected = (res) => {
@@ -90,18 +116,15 @@ function createCrudHandlers({
         payload[field] = body[field];
       }
     }
-    return payload;
+    return normalizePayload(payload);
   };
 
   return {
     async getAll(req, res) {
       if (!ensureConnected(res)) return;
       try {
-        const query = {};
-        if (filterField && req.query[filterField]) {
-          query[filterField] = new RegExp(`^${escapeRegex(req.query[filterField])}$`, 'i');
-        }
-        const docs = await Model.find(query);
+        const filter = buildFindFilter(req.query, filterField, searchFields);
+        const docs = await Model.find(filter);
         return res.status(200).json(docs);
       } catch (error) {
         return handleMongooseError(res, error, 'მონაცემების წამოღების შეცდომა');
@@ -140,6 +163,9 @@ function createCrudHandlers({
         if (!doc) return notFound(res);
 
         const payload = pickAllowedFields(req.body || {});
+        if (doc.createdAt !== undefined) {
+          payload.createdAt = doc.createdAt;
+        }
         doc.overwrite(payload);
         const updated = await doc.save();
 
@@ -156,6 +182,13 @@ function createCrudHandlers({
       if (!ensureConnected(res)) return;
       try {
         const payload = pickAllowedFields(req.body || {});
+        if (Object.keys(payload).length === 0) {
+          return res.status(400).json({
+            message: 'რედაქტირებისთვის გთხოვთ მიუთითოთ მინიმუმ ერთი ველი',
+            statusCode: 400
+          });
+        }
+
         const updated = await Model.findByIdAndUpdate(
           req.params.id,
           payload,
@@ -210,5 +243,6 @@ function buildCrudRouter(handlers) {
 module.exports = {
   createCrudHandlers,
   buildCrudRouter,
-  handleMongooseError
+  handleMongooseError,
+  buildFindFilter
 };

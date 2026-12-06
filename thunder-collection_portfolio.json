@@ -1,0 +1,83 @@
+{
+  "client": "Thunder Client",
+  "collectionName": "Portfolio Backend (MongoDB CRUD)",
+  "dateExported": "2026-12-02T17:00:00.000Z",
+  "version": "1.2",
+  "requests": [
+    {
+      "name": "Health Check",
+      "url": "http://localhost:3001/api/health",
+      "method": "GET"
+    },
+    {
+      "name": "Seed Demo Data",
+      "url": "http://localhost:3001/api/seed",
+      "method": "POST"
+    },
+    {
+      "name": "GET All Users",
+      "url": "http://localhost:3001/api/users",
+      "method": "GET"
+    },
+    {
+      "name": "POST Create User",
+      "url": "http://localhost:3001/api/users",
+      "method": "POST",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"ანდრია ციციშვილი\",\n  \"age\": 20,\n  \"position\": \"Full-Stack Developer\",\n  \"email\": \"andria.tsitsishvilite06@geolab.edu.ge\",\n  \"location\": \"Tbilisi, Georgia\"\n}"
+      }
+    },
+    {
+      "name": "PUT Replace User",
+      "url": "http://localhost:3001/api/users/{{userId}}",
+      "method": "PUT",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"ანდრია ციციშვილი\",\n  \"age\": 21,\n  \"position\": \"Systems & Full-Stack Engineer\",\n  \"email\": \"andria.tsitsishvilite06@geolab.edu.ge\"\n}"
+      }
+    },
+    {
+      "name": "PATCH Update User",
+      "url": "http://localhost:3001/api/users/{{userId}}",
+      "method": "PATCH",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"position\": \"Senior C++ & Web Developer\"\n}"
+      }
+    },
+    {
+      "name": "DELETE User",
+      "url": "http://localhost:3001/api/users/{{userId}}",
+      "method": "DELETE"
+    },
+    {
+      "name": "GET All Projects",
+      "url": "http://localhost:3001/api/projects",
+      "method": "GET"
+    },
+    {
+      "name": "POST Create Project",
+      "url": "http://localhost:3001/api/projects",
+      "method": "POST",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"title\": \"Express + MongoDB API\",\n  \"category\": \"web\",\n  \"description\": \"RESTful CRUD backend with Mongoose models\",\n  \"technologies\": [\"Node.js\", \"Express\", \"MongoDB\", \"Mongoose\"]\n}"
+      }
+    },
+    {
+      "name": "GET All Skills",
+      "url": "http://localhost:3001/api/skills",
+      "method": "GET"
+    },
+    {
+      "name": "POST Create Skill",
+      "url": "http://localhost:3001/api/skills",
+      "method": "POST",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"title\": \"MongoDB & Mongoose\",\n  \"level\": \"Intermediate\",\n  \"tags\": [\"NoSQL\", \"Schemas\", \"Atlas\"]\n}"
+      }
+    }
+  ]
+}
