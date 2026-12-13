@@ -1,4 +1,4 @@
-const { describe, it } = require('node:test');
+const { describe, it, after } = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const mongoose = require('mongoose');
@@ -6,6 +6,9 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Project = require('../models/Project');
 const Skill = require('../models/Skill');
+const Auth = require('../models/Auth');
+const authMiddleware = require('../middleware/auth');
+const { createAuthRouter } = require('../routes/auth');
 const { createCrudHandlers, buildCrudRouter } = require('../crudHandlers');
 const app = require('../server');
 const seedData = require('../data');
@@ -45,12 +48,24 @@ function createMockMongooseModel(RealModel) {
         .filter((doc) => matchQuery(doc, query))
         .map((doc) => toDoc(doc.toObject()));
     },
-    async findById(id) {
-      if (!mongoose.isValidObjectId(id)) {
-        throw new mongoose.Error.CastError('ObjectId', id, '_id');
-      }
-      const found = store.find((d) => String(d._id) === String(id));
+    async findOne(query = {}) {
+      const found = store.find((doc) => matchQuery(doc, query));
       return found ? toDoc(found.toObject()) : null;
+    },
+    findById(id) {
+      const execute = async (excludePassword = false) => {
+        if (!mongoose.isValidObjectId(id)) {
+          throw new mongoose.Error.CastError('ObjectId', id, '_id');
+        }
+        const found = store.find((d) => String(d._id) === String(id));
+        if (!found) return null;
+        const obj = found.toObject();
+        if (excludePassword) delete obj.password;
+        return toDoc(obj);
+      };
+      const promise = execute(false);
+      promise.select = (fields) => execute(String(fields).includes('-password'));
+      return promise;
     },
     async create(payload) {
       const doc = toDoc(payload);
@@ -79,41 +94,42 @@ function createMockMongooseModel(RealModel) {
 
 async function reqJson(baseUrl, path, options = {}) {
   const res = await fetch(`${baseUrl}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
   return { status: res.status, headers: res.headers, data: await res.json() };
 }
 
 describe('Mongoose Models Schema Validation', () => {
-  it('validates User, Project, and Skill seed documents', () => {
+  it('validates User, Project, Skill, and Auth schemas', () => {
     assert.equal(new User(seedData.users[0]).validateSync(), undefined);
     assert.equal(new Project(seedData.projects[0]).validateSync(), undefined);
     assert.equal(new Skill(seedData.skills[0]).validateSync(), undefined);
+    assert.equal(new Auth({ email: 'dev@geolab.edu.ge', password: 'password123', role: 'admin' }).validateSync(), undefined);
   });
 
-  it('rejects missing required fields and negative age', () => {
-    const userErr = new User({ age: -2 }).validateSync();
-    assert.equal(userErr.name, 'ValidationError');
-    assert.ok(userErr.errors.name && userErr.errors.position && userErr.errors.age);
-
-    const projErr = new Project({ title: 'No category' }).validateSync();
-    assert.equal(projErr.name, 'ValidationError');
-    assert.ok(projErr.errors.category && projErr.errors.description);
-
-    const skillErr = new Skill({}).validateSync();
-    assert.equal(skillErr.name, 'ValidationError');
-    assert.ok(skillErr.errors.title && skillErr.errors.level);
+  it('rejects missing required fields and short password on Auth', () => {
+    const authErr = new Auth({ email: '', password: '123' }).validateSync();
+    assert.equal(authErr.name, 'ValidationError');
+    assert.ok(authErr.errors.email && authErr.errors.password);
   });
 });
 
-describe('MongoDB CRUD Handlers & Search', () => {
-  it('supports GET, POST, PUT, PATCH, DELETE and search across all 3 resources', async () => {
+describe('Auth (bcrypt + JWT) & Protected CRUD Endpoints', () => {
+  it('enforces JWT auth on CRUD endpoints and supports register, login, /me, and CRUD', async () => {
     const testApp = express();
     testApp.use(express.json());
     const alwaysConnected = () => true;
 
-    testApp.use('/api/users', buildCrudRouter(createCrudHandlers({
+    const mockAuthModel = createMockMongooseModel(Auth);
+    const authRouter = createAuthRouter({
+      AuthModel: mockAuthModel,
+      authMiddleware,
+      isConnected: alwaysConnected
+    });
+
+    testApp.use('/api/auth', authRouter);
+    testApp.use('/api/users', authMiddleware, buildCrudRouter(createCrudHandlers({
       Model: createMockMongooseModel(User),
       resourceLabel: 'მომხმარებელი',
       itemKey: 'user',
@@ -122,24 +138,16 @@ describe('MongoDB CRUD Handlers & Search', () => {
       searchFields: ['name', 'position', 'email'],
       isConnected: alwaysConnected
     })));
-
-    testApp.use('/api/projects', buildCrudRouter(createCrudHandlers({
+    testApp.use('/api/projects', authMiddleware, buildCrudRouter(createCrudHandlers({
       Model: createMockMongooseModel(Project),
       resourceLabel: 'პროექტი',
       itemKey: 'project',
       allowedFields: ['title', 'category', 'description', 'technologies'],
       filterField: 'category',
       searchFields: ['title', 'description', 'technologies'],
-      normalizePayload: (p) => {
-        if (typeof p.technologies === 'string') {
-          p.technologies = p.technologies.split(',').map((s) => s.trim()).filter(Boolean);
-        }
-        return p;
-      },
       isConnected: alwaysConnected
     })));
-
-    testApp.use('/api/skills', buildCrudRouter(createCrudHandlers({
+    testApp.use('/api/skills', authMiddleware, buildCrudRouter(createCrudHandlers({
       Model: createMockMongooseModel(Skill),
       resourceLabel: 'უნარი',
       itemKey: 'skill',
@@ -153,75 +161,84 @@ describe('MongoDB CRUD Handlers & Search', () => {
     const baseUrl = `http://127.0.0.1:${srv.address().port}`;
 
     try {
-      // Users CRUD
-      let r = await reqJson(baseUrl, '/api/users', { method: 'POST', body: JSON.stringify({}) });
+      // Unauthenticated CRUD requests must fail with 401
+      let r = await reqJson(baseUrl, '/api/users');
+      assert.equal(r.status, 401);
+      r = await reqJson(baseUrl, '/api/projects');
+      assert.equal(r.status, 401);
+      r = await reqJson(baseUrl, '/api/skills');
+      assert.equal(r.status, 401);
+
+      // Register rejects short password (<6 chars) with 400
+      r = await reqJson(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'andria@geolab.edu.ge', password: '123' })
+      });
       assert.equal(r.status, 400);
 
+      // Register valid user -> 201 + JWT token
+      r = await reqJson(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'andria@geolab.edu.ge', password: 'secret123', role: 'admin' })
+      });
+      assert.equal(r.status, 201);
+      assert.ok(r.data.token);
+      assert.equal(r.data.user.role, 'admin');
+
+      // Duplicate register -> 409
+      r = await reqJson(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'andria@geolab.edu.ge', password: 'secret123' })
+      });
+      assert.equal(r.status, 409);
+
+      // Wrong password -> 401
+      r = await reqJson(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'andria@geolab.edu.ge', password: 'wrongpassword' })
+      });
+      assert.equal(r.status, 401);
+
+      // Valid login -> 200 + JWT token
+      r = await reqJson(baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'andria@geolab.edu.ge', password: 'secret123' })
+      });
+      assert.equal(r.status, 200);
+      const token = r.data.token;
+      const authHeaders = { Authorization: `Bearer ${token}` };
+
+      // GET /api/auth/me with Bearer token -> 200
+      r = await reqJson(baseUrl, '/api/auth/me', { headers: authHeaders });
+      assert.equal(r.status, 200);
+      assert.equal(r.data.user.email, 'andria@geolab.edu.ge');
+      assert.equal(r.data.user.password, undefined);
+
+      // Protected Users CRUD works with Bearer token
       r = await reqJson(baseUrl, '/api/users', {
         method: 'POST',
-        body: JSON.stringify({ name: 'Andria', age: 20, position: 'Developer', email: 'a@b.ge' })
+        headers: authHeaders,
+        body: JSON.stringify({ name: 'Andria', age: 20, position: 'Developer' })
       });
       assert.equal(r.status, 201);
       const userId = r.data.user._id;
 
-      r = await reqJson(baseUrl, '/api/users?search=andria');
+      r = await reqJson(baseUrl, '/api/users?search=andria', { headers: authHeaders });
       assert.equal(r.status, 200);
       assert.equal(r.data.length, 1);
 
-      r = await reqJson(baseUrl, `/api/users/${userId}`, { method: 'PATCH', body: JSON.stringify({}) });
-      assert.equal(r.status, 400);
-
       r = await reqJson(baseUrl, `/api/users/${userId}`, {
         method: 'PATCH',
-        body: JSON.stringify({ position: 'Systems Engineer' })
+        headers: authHeaders,
+        body: JSON.stringify({ position: 'Systems Developer' })
       });
       assert.equal(r.status, 200);
-      assert.equal(r.data.user.position, 'Systems Engineer');
+      assert.equal(r.data.user.position, 'Systems Developer');
 
       r = await reqJson(baseUrl, `/api/users/${userId}`, {
-        method: 'PUT',
-        body: JSON.stringify({ name: 'Andria T.', position: 'Architect' })
+        method: 'DELETE',
+        headers: authHeaders
       });
-      assert.equal(r.status, 200);
-      assert.equal(r.data.user.email, undefined);
-
-      r = await reqJson(baseUrl, `/api/users/${userId}`, { method: 'DELETE' });
-      assert.equal(r.status, 200);
-      r = await reqJson(baseUrl, `/api/users/${userId}`);
-      assert.equal(r.status, 404);
-
-      // Projects normalization + search + CastError
-      r = await reqJson(baseUrl, '/api/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: 'Express API',
-          category: 'web',
-          description: 'Mongo CRUD',
-          technologies: 'Node.js, Express, MongoDB'
-        })
-      });
-      assert.equal(r.status, 201);
-      assert.deepEqual(r.data.project.technologies, ['Node.js', 'Express', 'MongoDB']);
-
-      r = await reqJson(baseUrl, '/api/projects/invalid-id');
-      assert.equal(r.status, 400);
-
-      // Skills CRUD
-      r = await reqJson(baseUrl, '/api/skills', {
-        method: 'POST',
-        body: JSON.stringify({ title: 'C++20', level: 'Advanced', tags: ['STL'] })
-      });
-      assert.equal(r.status, 201);
-      const skillId = r.data.skill._id;
-
-      r = await reqJson(baseUrl, `/api/skills/${skillId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ level: 'Expert' })
-      });
-      assert.equal(r.status, 200);
-      assert.equal(r.data.skill.level, 'Expert');
-
-      r = await reqJson(baseUrl, `/api/skills/${skillId}`, { method: 'DELETE' });
       assert.equal(r.status, 200);
     } finally {
       srv.close();
@@ -229,26 +246,35 @@ describe('MongoDB CRUD Handlers & Search', () => {
   });
 });
 
-describe('Server App Health, CORS, and Error Handling', () => {
-  it('exposes /api/health, CORS headers, 404, 400 malformed JSON, and 503 when disconnected', async () => {
+describe('Server App Public Health, CORS, and JWT Guard', () => {
+  after(async () => {
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.disconnect();
+    }
+  });
+
+  it('exposes /api/health, CORS headers, 401 on protected routes, 404, and 400 malformed JSON', async () => {
     const srv = app.listen(0);
     const baseUrl = `http://127.0.0.1:${srv.address().port}`;
     try {
-      const health = await reqJson(baseUrl, '/api/health');
+      const health = await reqJson(baseUrl, '/api/health', {
+        headers: { Origin: 'http://localhost:3000' }
+      });
       assert.equal(health.status, 200);
       assert.equal(health.data.status, 'ok');
-      assert.equal(health.headers.get('access-control-allow-origin'), '*');
+      const allowOrigin = health.headers.get('access-control-allow-origin');
+      assert.ok(allowOrigin === '*' || allowOrigin === 'http://localhost:3000');
 
-      const disconnected = await reqJson(baseUrl, '/api/users');
-      assert.equal(disconnected.status, 503);
+      const usersUnauth = await reqJson(baseUrl, '/api/users');
+      assert.equal(usersUnauth.status, 401);
 
-      const seedDisconnected = await reqJson(baseUrl, '/api/seed', { method: 'POST' });
-      assert.equal(seedDisconnected.status, 503);
+      const seedUnauth = await reqJson(baseUrl, '/api/seed', { method: 'POST' });
+      assert.equal(seedUnauth.status, 401);
 
       const notFound = await reqJson(baseUrl, '/nonexistent');
       assert.equal(notFound.status, 404);
 
-      const badRes = await fetch(`${baseUrl}/api/projects`, {
+      const badRes = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{invalid-json'

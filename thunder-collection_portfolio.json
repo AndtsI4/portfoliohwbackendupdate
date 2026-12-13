@@ -1,83 +1,71 @@
 {
   "client": "Thunder Client",
-  "collectionName": "Portfolio Backend (MongoDB CRUD)",
-  "dateExported": "2026-12-02T17:00:00.000Z",
+  "collectionName": "Portfolio Backend (MongoDB CRUD + JWT Auth)",
+  "dateExported": "2026-12-13T17:00:00.000Z",
   "version": "1.2",
   "requests": [
     {
-      "name": "Health Check",
+      "name": "Health Check (Public)",
       "url": "http://localhost:3001/api/health",
       "method": "GET"
     },
     {
-      "name": "Seed Demo Data",
+      "name": "Register User",
+      "url": "http://localhost:3001/api/auth/register",
+      "method": "POST",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"email\": \"andria@geolab.edu.ge\",\n  \"password\": \"secret123\",\n  \"role\": \"admin\"\n}"
+      }
+    },
+    {
+      "name": "Login User",
+      "url": "http://localhost:3001/api/auth/login",
+      "method": "POST",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"email\": \"andria@geolab.edu.ge\",\n  \"password\": \"secret123\"\n}"
+      }
+    },
+    {
+      "name": "Current User (JWT)",
+      "url": "http://localhost:3001/api/auth/me",
+      "method": "GET",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
+    },
+    {
+      "name": "Seed Demo Data (JWT)",
       "url": "http://localhost:3001/api/seed",
-      "method": "POST"
+      "method": "POST",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
     },
     {
-      "name": "GET All Users",
+      "name": "GET All Users (JWT)",
       "url": "http://localhost:3001/api/users",
-      "method": "GET"
+      "method": "GET",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
     },
     {
-      "name": "POST Create User",
+      "name": "POST Create User (JWT)",
       "url": "http://localhost:3001/api/users",
       "method": "POST",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }],
       "body": {
         "type": "json",
         "raw": "{\n  \"name\": \"ანდრია ციციშვილი\",\n  \"age\": 20,\n  \"position\": \"Full-Stack Developer\",\n  \"email\": \"andria.tsitsishvilite06@geolab.edu.ge\",\n  \"location\": \"Tbilisi, Georgia\"\n}"
       }
     },
     {
-      "name": "PUT Replace User",
-      "url": "http://localhost:3001/api/users/{{userId}}",
-      "method": "PUT",
-      "body": {
-        "type": "json",
-        "raw": "{\n  \"name\": \"ანდრია ციციშვილი\",\n  \"age\": 21,\n  \"position\": \"Systems & Full-Stack Engineer\",\n  \"email\": \"andria.tsitsishvilite06@geolab.edu.ge\"\n}"
-      }
-    },
-    {
-      "name": "PATCH Update User",
-      "url": "http://localhost:3001/api/users/{{userId}}",
-      "method": "PATCH",
-      "body": {
-        "type": "json",
-        "raw": "{\n  \"position\": \"Senior C++ & Web Developer\"\n}"
-      }
-    },
-    {
-      "name": "DELETE User",
-      "url": "http://localhost:3001/api/users/{{userId}}",
-      "method": "DELETE"
-    },
-    {
-      "name": "GET All Projects",
+      "name": "GET All Projects (JWT)",
       "url": "http://localhost:3001/api/projects",
-      "method": "GET"
+      "method": "GET",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
     },
     {
-      "name": "POST Create Project",
-      "url": "http://localhost:3001/api/projects",
-      "method": "POST",
-      "body": {
-        "type": "json",
-        "raw": "{\n  \"title\": \"Express + MongoDB API\",\n  \"category\": \"web\",\n  \"description\": \"RESTful CRUD backend with Mongoose models\",\n  \"technologies\": [\"Node.js\", \"Express\", \"MongoDB\", \"Mongoose\"]\n}"
-      }
-    },
-    {
-      "name": "GET All Skills",
+      "name": "GET All Skills (JWT)",
       "url": "http://localhost:3001/api/skills",
-      "method": "GET"
-    },
-    {
-      "name": "POST Create Skill",
-      "url": "http://localhost:3001/api/skills",
-      "method": "POST",
-      "body": {
-        "type": "json",
-        "raw": "{\n  \"title\": \"MongoDB & Mongoose\",\n  \"level\": \"Intermediate\",\n  \"tags\": [\"NoSQL\", \"Schemas\", \"Atlas\"]\n}"
-      }
+      "method": "GET",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
     }
   ]
 }

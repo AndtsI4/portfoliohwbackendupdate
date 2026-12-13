@@ -5,6 +5,9 @@ const mongoose = require('mongoose');
 const User = require('./models/User');
 const Project = require('./models/Project');
 const Skill = require('./models/Skill');
+const Auth = require('./models/Auth');
+const authMiddleware = require('./middleware/auth');
+const { createAuthRouter } = require('./routes/auth');
 const { createCrudHandlers, buildCrudRouter } = require('./crudHandlers');
 const { seedCollections } = require('./seed');
 
@@ -15,10 +18,14 @@ const dbName = process.env.DB_NAME || 'Portfolio';
 
 app.disable('x-powered-by');
 
-// Enable CORS for React frontend and external clients
-const corsOrigin = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim())
-  : '*';
+// Enable CORS for React frontend (localhost:3000, localhost:5173, and any CORS_ORIGIN)
+const defaultLocalOrigins = ['http://localhost:3000', 'http://localhost:5173'];
+const envOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean)
+  : ['*'];
+const corsOrigin = envOrigins.includes('*')
+  ? '*'
+  : Array.from(new Set([...defaultLocalOrigins, ...envOrigins]));
 app.use(cors({ origin: corsOrigin }));
 
 if (mongoURI) {
@@ -110,23 +117,24 @@ const skillHandlers = createCrudHandlers({
   normalizePayload: normalizeStringArrayFields(['tags'])
 });
 
-// Root route: API overview & database connection status
+// Public root overview
 app.get('/', (req, res) => {
   res.status(200).json({
-    message: 'Portfolio Backend MongoDB CRUD API is running',
+    message: 'Portfolio Backend MongoDB CRUD & JWT Auth API is running',
     databaseConnected: mongoose.connection.readyState === 1,
     databaseName: dbName,
     endpoints: {
       health: 'GET /api/health',
-      seed: 'POST /api/seed',
-      users: ['GET /api/users', 'GET /api/users/:id', 'POST /api/users', 'PUT /api/users/:id', 'PATCH /api/users/:id', 'DELETE /api/users/:id'],
-      projects: ['GET /api/projects', 'GET /api/projects/:id', 'POST /api/projects', 'PUT /api/projects/:id', 'PATCH /api/projects/:id', 'DELETE /api/projects/:id'],
-      skills: ['GET /api/skills', 'GET /api/skills/:id', 'POST /api/skills', 'PUT /api/skills/:id', 'PATCH /api/skills/:id', 'DELETE /api/skills/:id']
+      auth: ['POST /api/auth/register', 'POST /api/auth/login', 'GET /api/auth/me (JWT)'],
+      seed: 'POST /api/seed (JWT)',
+      users: ['GET /api/users (JWT)', 'GET /api/users/:id (JWT)', 'POST /api/users (JWT)', 'PUT /api/users/:id (JWT)', 'PATCH /api/users/:id (JWT)', 'DELETE /api/users/:id (JWT)'],
+      projects: ['GET /api/projects (JWT)', 'GET /api/projects/:id (JWT)', 'POST /api/projects (JWT)', 'PUT /api/projects/:id (JWT)', 'PATCH /api/projects/:id (JWT)', 'DELETE /api/projects/:id (JWT)'],
+      skills: ['GET /api/skills (JWT)', 'GET /api/skills/:id (JWT)', 'POST /api/skills (JWT)', 'PUT /api/skills/:id (JWT)', 'PATCH /api/skills/:id (JWT)', 'DELETE /api/skills/:id (JWT)']
     }
   });
 });
 
-// Health & collection counts endpoint
+// Public health & collection counts endpoint
 app.get('/api/health', async (req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
   let counts = { users: 0, projects: 0, skills: 0 };
@@ -153,8 +161,13 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
-// Convenience endpoint to seed demo data into MongoDB for presentations
-app.post('/api/seed', async (req, res) => {
+// Public Auth routes (register, login) + protected /me
+const authRouter = createAuthRouter({ AuthModel: Auth, authMiddleware });
+app.use('/api/auth', authRouter);
+app.use('/auth', authRouter);
+
+// Protected seed endpoint (JWT required)
+app.post('/api/seed', authMiddleware, async (req, res) => {
   if (mongoose.connection.readyState !== 1) {
     return res.status(503).json({
       message: 'MongoDB ბაზასთან კავშირი არ არის დამყარებული (შეამოწმეთ MONGO_URI .env ფაილში)',
@@ -181,19 +194,19 @@ app.post('/api/seed', async (req, res) => {
   }
 });
 
-// Mount CRUD routers on both /api/* (lecture convention) and root paths
+// Protected CRUD routers (JWT validation enforced on all resource routes)
 const usersRouter = buildCrudRouter(userHandlers);
 const projectsRouter = buildCrudRouter(projectHandlers);
 const skillsRouter = buildCrudRouter(skillHandlers);
 
-app.use('/api/users', usersRouter);
-app.use('/users', usersRouter);
+app.use('/api/users', authMiddleware, usersRouter);
+app.use('/users', authMiddleware, usersRouter);
 
-app.use('/api/projects', projectsRouter);
-app.use('/projects', projectsRouter);
+app.use('/api/projects', authMiddleware, projectsRouter);
+app.use('/projects', authMiddleware, projectsRouter);
 
-app.use('/api/skills', skillsRouter);
-app.use('/skills', skillsRouter);
+app.use('/api/skills', authMiddleware, skillsRouter);
+app.use('/skills', authMiddleware, skillsRouter);
 
 // 404 handler for unknown routes
 app.use((req, res) => {
