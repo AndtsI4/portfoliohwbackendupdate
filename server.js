@@ -19,8 +19,12 @@ const dbName = process.env.DB_NAME || 'Portfolio';
 
 app.disable('x-powered-by');
 
-// Enable CORS for React frontend (localhost:3000, localhost:5173, CLIENT_URL, and CORS_ORIGIN)
-const defaultLocalOrigins = ['http://localhost:3000', 'http://localhost:5173'];
+// Enable CORS for React frontend (Render live site, localhost:3000, localhost:5173, CLIENT_URL, and CORS_ORIGIN)
+const defaultAllowedOrigins = [
+  'https://portfoliohw.onrender.com',
+  'http://localhost:3000',
+  'http://localhost:5173'
+];
 const configuredOrigins = [
   ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : []),
   ...(process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : [])
@@ -31,9 +35,13 @@ const configuredOrigins = [
 const corsOrigin =
   configuredOrigins.length === 0 || configuredOrigins.includes('*')
     ? '*'
-    : Array.from(new Set([...defaultLocalOrigins, ...configuredOrigins]));
+    : Array.from(new Set([...defaultAllowedOrigins, ...configuredOrigins]));
 
 app.use(cors({ origin: corsOrigin }));
+
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === 'production') {
+  console.warn('შენიშვნა: JWT_SECRET არ არის მითითებული გარემოს ცვლადებში!');
+}
 
 if (mongoURI) {
   mongoose
@@ -123,6 +131,9 @@ const skillHandlers = createCrudHandlers({
   searchFields: ['title', 'level', 'tags'],
   normalizePayload: normalizeStringArrayFields(['tags'])
 });
+
+// Avoid 404 log noise on browser favicon requests
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 
 // Public root overview
 app.get('/', (req, res) => {
@@ -248,7 +259,8 @@ app.use((err, req, res, next) => {
 
 if (require.main === module) {
   app.listen(port, () => {
-    console.log(`Portfolio backend server listening on http://localhost:${port}`);
+    const publicUrl = process.env.RENDER_EXTERNAL_URL || `http://localhost:${port}`;
+    console.log(`Portfolio backend server listening on ${publicUrl}`);
   });
 }
 
