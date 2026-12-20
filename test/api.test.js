@@ -9,6 +9,7 @@ const Skill = require('../models/Skill');
 const Auth = require('../models/Auth');
 const authMiddleware = require('../middleware/auth');
 const { createAuthRouter } = require('../routes/auth');
+const { createAiRouter } = require('../routes/ai');
 const { createCrudHandlers, buildCrudRouter } = require('../crudHandlers');
 const app = require('../server');
 const seedData = require('../data');
@@ -240,6 +241,88 @@ describe('Auth (bcrypt + JWT) & Protected CRUD Endpoints', () => {
         headers: authHeaders
       });
       assert.equal(r.status, 200);
+    } finally {
+      srv.close();
+    }
+  });
+});
+
+describe('Gemini AI Endpoints (@google/genai)', () => {
+  it('enforces JWT auth, handles missing key (503), validates input (400), and returns AI output (200)', async () => {
+    const mockAuthModel = createMockMongooseModel(Auth);
+    const alwaysConnected = () => true;
+
+    const testApp = express();
+    testApp.use(express.json());
+    testApp.use('/api/auth', createAuthRouter({ AuthModel: mockAuthModel, authMiddleware, isConnected: alwaysConnected }));
+
+    let keyPresent = false;
+    const mockAiClient = {
+      models: {
+        async generateContent({ contents }) {
+          return { text: `AI_OK: ${contents.slice(0, 30)}` };
+        }
+      }
+    };
+    testApp.use('/api/ai', createAiRouter({
+      authMiddleware,
+      getAiClient: () => (keyPresent ? mockAiClient : null)
+    }));
+
+    const srv = testApp.listen(0);
+    const baseUrl = `http://127.0.0.1:${srv.address().port}`;
+    try {
+      // Unauthenticated -> 401
+      let r = await reqJson(baseUrl, '/api/ai/chat', {
+        method: 'POST',
+        body: JSON.stringify({ prompt: 'hi' })
+      });
+      assert.equal(r.status, 401);
+
+      // Register to obtain JWT
+      r = await reqJson(baseUrl, '/api/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'ai@geolab.edu.ge', password: 'password123' })
+      });
+      assert.equal(r.status, 201);
+      const authHeaders = { Authorization: `Bearer ${r.data.token}` };
+
+      // Missing API key -> 503
+      r = await reqJson(baseUrl, '/api/ai/generate-description', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ title: 'Arduino IoT' })
+      });
+      assert.equal(r.status, 503);
+
+      // Enable mock Gemini client
+      keyPresent = true;
+
+      // Missing title -> 400
+      r = await reqJson(baseUrl, '/api/ai/generate-description', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ title: '   ' })
+      });
+      assert.equal(r.status, 400);
+
+      // Valid description generation -> 200
+      r = await reqJson(baseUrl, '/api/ai/generate-description', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ title: 'Arduino IoT', type: 'project' })
+      });
+      assert.equal(r.status, 200);
+      assert.ok(r.data.description.startsWith('AI_OK:'));
+
+      // Valid chat -> 200
+      r = await reqJson(baseUrl, '/api/ai/chat', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ prompt: 'რა სტეკი გაქვს?' })
+      });
+      assert.equal(r.status, 200);
+      assert.ok(r.data.reply.startsWith('AI_OK:'));
     } finally {
       srv.close();
     }

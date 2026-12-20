@@ -8,6 +8,7 @@ const Skill = require('./models/Skill');
 const Auth = require('./models/Auth');
 const authMiddleware = require('./middleware/auth');
 const { createAuthRouter } = require('./routes/auth');
+const { createAiRouter } = require('./routes/ai');
 const { createCrudHandlers, buildCrudRouter } = require('./crudHandlers');
 const { seedCollections } = require('./seed');
 
@@ -18,14 +19,20 @@ const dbName = process.env.DB_NAME || 'Portfolio';
 
 app.disable('x-powered-by');
 
-// Enable CORS for React frontend (localhost:3000, localhost:5173, and any CORS_ORIGIN)
+// Enable CORS for React frontend (localhost:3000, localhost:5173, CLIENT_URL, and CORS_ORIGIN)
 const defaultLocalOrigins = ['http://localhost:3000', 'http://localhost:5173'];
-const envOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean)
-  : ['*'];
-const corsOrigin = envOrigins.includes('*')
-  ? '*'
-  : Array.from(new Set([...defaultLocalOrigins, ...envOrigins]));
+const configuredOrigins = [
+  ...(process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(',') : []),
+  ...(process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : [])
+]
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const corsOrigin =
+  configuredOrigins.length === 0 || configuredOrigins.includes('*')
+    ? '*'
+    : Array.from(new Set([...defaultLocalOrigins, ...configuredOrigins]));
+
 app.use(cors({ origin: corsOrigin }));
 
 if (mongoURI) {
@@ -120,12 +127,14 @@ const skillHandlers = createCrudHandlers({
 // Public root overview
 app.get('/', (req, res) => {
   res.status(200).json({
-    message: 'Portfolio Backend MongoDB CRUD & JWT Auth API is running',
+    message: 'Portfolio Backend MongoDB CRUD, JWT Auth & Gemini AI API is running',
     databaseConnected: mongoose.connection.readyState === 1,
     databaseName: dbName,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     endpoints: {
       health: 'GET /api/health',
       auth: ['POST /api/auth/register', 'POST /api/auth/login', 'GET /api/auth/me (JWT)'],
+      ai: ['POST /api/ai/generate-description (JWT)', 'POST /api/ai/chat (JWT)'],
       seed: 'POST /api/seed (JWT)',
       users: ['GET /api/users (JWT)', 'GET /api/users/:id (JWT)', 'POST /api/users (JWT)', 'PUT /api/users/:id (JWT)', 'PATCH /api/users/:id (JWT)', 'DELETE /api/users/:id (JWT)'],
       projects: ['GET /api/projects (JWT)', 'GET /api/projects/:id (JWT)', 'POST /api/projects (JWT)', 'PUT /api/projects/:id (JWT)', 'PATCH /api/projects/:id (JWT)', 'DELETE /api/projects/:id (JWT)'],
@@ -157,6 +166,7 @@ app.get('/api/health', async (req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     databaseConnected,
     databaseName: dbName,
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     counts
   });
 });
@@ -165,6 +175,10 @@ app.get('/api/health', async (req, res) => {
 const authRouter = createAuthRouter({ AuthModel: Auth, authMiddleware });
 app.use('/api/auth', authRouter);
 app.use('/auth', authRouter);
+
+// Protected Gemini AI routes (JWT required)
+const aiRouter = createAiRouter({ authMiddleware });
+app.use('/api/ai', aiRouter);
 
 // Protected seed endpoint (JWT required)
 app.post('/api/seed', authMiddleware, async (req, res) => {

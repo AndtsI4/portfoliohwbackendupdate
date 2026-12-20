@@ -1,7 +1,7 @@
 {
   "client": "Thunder Client",
-  "collectionName": "Portfolio Backend (MongoDB CRUD + JWT Auth)",
-  "dateExported": "2026-12-13T17:00:00.000Z",
+  "collectionName": "Portfolio Backend (MongoDB CRUD + JWT Auth + Gemini AI)",
+  "dateExported": "2026-12-20T17:00:00.000Z",
   "version": "1.2",
   "requests": [
     {
@@ -34,6 +34,26 @@
       "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
     },
     {
+      "name": "AI Generate Description (JWT)",
+      "url": "http://localhost:3001/api/ai/generate-description",
+      "method": "POST",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"title\": \"Smart Arduino Greenhouse Controller\",\n  \"type\": \"project\"\n}"
+      }
+    },
+    {
+      "name": "AI Chat Assistant (JWT)",
+      "url": "http://localhost:3001/api/ai/chat",
+      "method": "POST",
+      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }],
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"prompt\": \"მოკლედ მომიყევი ანდრიას პროექტების შესახებ\"\n}"
+      }
+    },
+    {
       "name": "Seed Demo Data (JWT)",
       "url": "http://localhost:3001/api/seed",
       "method": "POST",
@@ -44,16 +64,6 @@
       "url": "http://localhost:3001/api/users",
       "method": "GET",
       "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }]
-    },
-    {
-      "name": "POST Create User (JWT)",
-      "url": "http://localhost:3001/api/users",
-      "method": "POST",
-      "headers": [{ "name": "Authorization", "value": "Bearer {{token}}" }],
-      "body": {
-        "type": "json",
-        "raw": "{\n  \"name\": \"ანდრია ციციშვილი\",\n  \"age\": 20,\n  \"position\": \"Full-Stack Developer\",\n  \"email\": \"andria.tsitsishvilite06@geolab.edu.ge\",\n  \"location\": \"Tbilisi, Georgia\"\n}"
-      }
     },
     {
       "name": "GET All Projects (JWT)",
